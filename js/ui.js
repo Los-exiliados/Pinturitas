@@ -25,48 +25,56 @@ const POSES_POR_EFECTO = {
     oleaje: {
         icono: "✋",
         nombre: "Palma",
+        pose: "palma",
         desc: "Mover el mar",
         title: "Palma abierta: el mar y los barcos acompañan el movimiento de la mano",
     },
     tormenta: {
         icono: "☝️",
         nombre: "Índice",
+        pose: "indice",
         desc: "Desatar la tormenta",
         title: "Índice extendido: oscurece el cielo, llueve, caen rayos y el mar se agita",
     },
     corriente: {
         icono: "✌️",
         nombre: "Paz",
+        pose: "paz",
         desc: "Abrir una corriente",
         title: "Dos dedos con una mano: abre una corriente que arrastra el agua y las barcas",
     },
     noche: {
         icono: "🤏",
         nombre: "Pinza",
+        pose: "pinza",
         desc: "Caer la noche",
         title: "Pinza cerrada: cae la noche, aparecen estrellas y el mar se agita",
     },
     viento: {
         icono: "✋",
         nombre: "Palma",
+        pose: "palma",
         desc: "Mover el cielo",
         title: "Palma abierta moviéndose de lado: desplaza las pinceladas del cielo",
     },
     molino: {
         icono: "☝️",
         nombre: "Índice",
+        pose: "indice",
         desc: "Girar los remolinos",
         title: "Índice extendido: los remolinos giran como un molino",
     },
     meteoros: {
         icono: "✌️",
         nombre: "Paz",
+        pose: "paz",
         desc: "Lluvia de meteoritos",
         title: "Paz: índice y medio extendidos",
     },
     resplandor: {
         icono: "🤏",
         nombre: "Pinza",
+        pose: "pinza",
         desc: "Encender los cuerpos",
         title: "Pinza cerrada: pulgar e índice juntos encienden los cuerpos celestes",
     },
@@ -81,11 +89,26 @@ const POSES_LEGADO = [
     POSES_POR_EFECTO.resplandor,
 ];
 
+// Identidad del chip para el resaltado en vivo. Las obras propias traen
+// icono y nombre en vez de un `pose`, así que también se infiere de ahí.
+function poseIdDe(datos) {
+    if (datos.pose) return datos.pose;
+
+    const nombre = String(datos.nombre || "").toLowerCase();
+    if (nombre.includes("palma")) return "palma";
+    if (nombre.includes("puño")) return "puño";
+    if (nombre.includes("ndice")) return "indice";
+    if (nombre.includes("paz")) return "paz";
+    if (nombre.includes("pinza")) return "pinza";
+    return null;
+}
+
 function crearPose(datos) {
     const pose = document.createElement("div");
     pose.className = "pose";
-    // Las poses del contrato de gestos traen una descripción larga en
-    // `title`; las tarjetas propias de una obra no, así que se usa el nombre.
+    const id = poseIdDe(datos);
+    if (id) pose.dataset.pose = id;
+    // Sin descripción visible: el título conserva la ayuda al pasar el mouse.
     pose.title = datos.title || datos.nombre;
 
     const icono = document.createElement("span");
@@ -97,11 +120,7 @@ function crearPose(datos) {
     nombre.className = "pose-nombre";
     nombre.textContent = datos.nombre;
 
-    const desc = document.createElement("span");
-    desc.className = "pose-desc";
-    desc.textContent = datos.desc;
-
-    pose.append(icono, nombre, desc);
+    pose.append(icono, nombre);
     return pose;
 }
 
@@ -193,6 +212,16 @@ function mostrarPantalla(id) {
         const activa = pantalla.id === id;
         pantalla.classList.toggle("activa", activa);
         pantalla.setAttribute("aria-hidden", String(!activa));
+    }
+
+    // Al salir de la galería se descarta la obra apuntada. Dentro de la
+    // galería se conserva: un parpadeo del seguimiento no debe perderla.
+    if (pantallaActual === "galeria" && id !== "galeria") {
+        puntero.elegida = null;
+        puntero.cerrada = true;
+    } else if (id === "galeria") {
+        // Si se llega con el puño ya cerrado, hay que abrirlo para entrar.
+        puntero.cerrada = true;
     }
 
     pantallaActual = id;
@@ -292,6 +321,30 @@ function pulgarArriba(mano) {
     return -dy / largo >= PULGAR.verticalidad;
 }
 
+// Criterio estricto para decidir si un puño es un "pulgar arriba" intencional.
+// El detector del regreso puede ser más tolerante porque exige sostener el
+// gesto; acá un pulgar apenas levantado no debe quitarle la entrada al puño.
+const PULGAR_CLARO = { alcance: 1.0, verticalidad: 0.7 };
+
+function pulgarArribaClaro(mano) {
+    if (!mano || !mano.keypoints || mano.keypoints.length < 21) return false;
+
+    const keypoints = mano.keypoints;
+    const muneca = keypoints[0];
+    const punta = keypoints[4];
+    const tamano = distancia(muneca, keypoints[9]);
+
+    if (tamano <= 0) return false;
+    if (distancia(punta, centroPalma(keypoints)) / tamano < PULGAR_CLARO.alcance) return false;
+
+    const dx = punta.x - muneca.x;
+    const dy = punta.y - muneca.y;
+    const largo = Math.hypot(dx, dy);
+
+    if (largo <= 0) return false;
+    return -dy / largo >= PULGAR_CLARO.verticalidad;
+}
+
 // Empareja el snapshot de gestures.js con su mano dentro de `hands`.
 function manoDelSnapshot(snapshot) {
     if (typeof hands === "undefined" || !Array.isArray(hands) || hands.length === 0) return null;
@@ -362,13 +415,21 @@ function cancelarCarga() {
 // --- Entrada desde la bienvenida ----------------------------------------
 
 function alIniciarGesto(evento) {
-    // En la galería, abrir la palma confirma la obra elegida con el meñique.
-    if (evento && evento.gesture === ENTRADA_PALMA.gesto) {
-        entrarConPalma();
+    if (!evento || evento.gesture !== PUÑO.gesto) return;
+
+    // En la galería, cerrar la mano entra en la obra apuntada con la palma.
+    // Pulgar arriba y pulgar abajo también llegan como "fist": se separan por
+    // los keypoints con criterio estricto. Un pulgar en posición ambigua NO
+    // debe mandar el puño al regreso: acá la entrada tiene prioridad.
+    if (pantallaActual === "galeria") {
+        if (esPulgarAbajo(evento)) return; // la salida global ya lo maneja
+        if (pulgarArribaClaro(manoDelEvento(evento))) {
+            iniciarRegreso(evento);
+            return;
+        }
+        entrarConPuño();
         return;
     }
-
-    if (!evento || evento.gesture !== PUÑO.gesto) return;
 
     // Toda pantalla con "volver" usa el mismo regreso: pulgar arriba.
     if (REGRESOS[pantallaActual]) {
@@ -789,26 +850,19 @@ function iniciarSalida() {
     window.requestAnimationFrame(cicloSalida);
 }
 
-// --- Puntero con el meñique ---------------------------------------------
+// --- Puntero con la palma -------------------------------------------------
 //
-// En la galería el meñique extendido (con índice, medio y anular recogidos)
-// funciona como puntero: la punta del meñique mueve un cursor por TODA la
-// pantalla y resalta la tarjeta que queda debajo. Elegir y entrar son dos
-// gestos distintos: el meñique elige la obra y abrir la palma entra en ella.
-// El meñique ya no "pica" para abrir la experiencia.
+// En la galería, la palma de la mano mueve el cursor por TODA la pantalla y
+// resalta la tarjeta que queda debajo. No hay postura especial que reconocer:
+// basta con que handpose.js vea una mano, y se apunta con el centro de la
+// palma (no con una punta de dedo) para que el seguimiento sea estable.
+// Cerrar la mano entra en la obra apuntada.
 //
 // Se apoya sólo en lo que ya publican los otros módulos: `hands` con los 21
-// keypoints (handpose.js) y el encuadre `view` con el que se dibuja la cámara.
-// Ninguno de esos archivos se modifica.
+// keypoints (handpose.js) y el encuadre de la cámara. Ninguno se modifica.
 
-const PUNTERO = {
-    // Cuánto tiene que sobresalir la punta del dedo respecto de su nudillo.
-    extension: 1.12,
-};
-
-// Confirma la entrada con la palma abierta sobre la obra ya elegida.
-const ENTRADA_PALMA = {
-    gesto: "open_palm",
+const ENTRADA_GALERIA = {
+    gesto: "fist",
     enfriamientoMs: 900,
 };
 
@@ -817,12 +871,13 @@ const puntero = {
     x: 0,
     y: 0,
     tarjeta: null, // tarjeta resaltada en este instante
-    elegida: null, // última obra elegida: la consume la palma al abrirse
+    elegida: null, // última obra apuntada: la consume el puño al cerrarse
+    cerrada: true, // exige abrir la mano antes de aceptar otro puño
     nodo: null,
     estilo: null,
 };
 
-const estadoPalma = {
+const estadoEntrada = {
     bloqueadoHasta: 0,
 };
 
@@ -847,9 +902,9 @@ function crearCursorPuntero() {
         "position: fixed",
         "left: 0",
         "top: 0",
-        "width: 30px",
-        "height: 30px",
-        "margin: -15px 0 0 -15px",
+        "width: 50px",
+        "height: 50px",
+        "margin: -25px 0 0 -25px",
         "border: 1px solid rgba(198, 107, 78, 0.95)",
         "border-radius: 50%",
         "box-shadow: 0 0 18px rgba(198, 107, 78, 0.35)",
@@ -905,23 +960,6 @@ function puntoEnPantalla(keypoint) {
     };
 }
 
-// Scale-free: el dedo está extendido si su punta queda claramente más lejos
-// de la muñeca que su nudillo intermedio.
-function dedoExtendido(keypoints, pip, tip) {
-    return (
-        distancia(keypoints[tip], keypoints[0]) >
-        distancia(keypoints[pip], keypoints[0]) * PUNTERO.extension
-    );
-}
-
-function posturaPuntero(keypoints) {
-    if (!dedoExtendido(keypoints, 18, 20)) return false;
-    if (dedoExtendido(keypoints, 6, 8)) return false;
-    if (dedoExtendido(keypoints, 10, 12)) return false;
-    if (dedoExtendido(keypoints, 14, 16)) return false;
-    return true;
-}
-
 function tarjetaEnPunto(x, y) {
     if (!nodos.piezas) return null;
 
@@ -942,7 +980,7 @@ function resaltarTarjeta(tarjeta) {
     if (puntero.tarjeta === tarjeta) return;
     if (puntero.tarjeta) puntero.tarjeta.classList.remove("bajo-puntero");
     puntero.tarjeta = tarjeta;
-    // La última tarjeta apuntada queda como elegida: al abrir la palma se
+    // La última tarjeta apuntada queda como elegida: al cerrar la mano se
     // entra ahí, aunque la mano ya no esté señalándola.
     if (tarjeta) puntero.elegida = tarjeta;
     if (tarjeta) tarjeta.classList.add("bajo-puntero");
@@ -968,7 +1006,31 @@ function ocultarCursor() {
 
 function soltarPuntero() {
     resaltarTarjeta(null);
+    // No se borra `elegida` ni se rearma `cerrada`: si el modelo pierde la
+    // mano un frame justo al cerrar el puño, la entrada tiene que seguir
+    // disponible al volver a verla.
     ocultarCursor();
+}
+
+// Puño tolerante para la galería: gestures.js exige que los cuatro dedos
+// largos estén flexionados y, con manos reales, uno suele quedar a medio
+// cerrar. Acá se mide distancia punta-nudillo, más estable que el ángulo.
+const CERRADA = { extension: 1.08 };
+
+function dedoNoExtendido(keypoints, pip, tip) {
+    return (
+        distancia(keypoints[tip], keypoints[0]) <=
+        distancia(keypoints[pip], keypoints[0]) * CERRADA.extension
+    );
+}
+
+function manoCerrada(keypoints) {
+    return (
+        dedoNoExtendido(keypoints, 6, 8) &&
+        dedoNoExtendido(keypoints, 10, 12) &&
+        dedoNoExtendido(keypoints, 14, 16) &&
+        dedoNoExtendido(keypoints, 18, 20)
+    );
 }
 
 function pasoPuntero() {
@@ -990,35 +1052,49 @@ function pasoPuntero() {
     }
 
     const keypoints = mano.keypoints;
-    const punta = puntoEnPantalla(keypoints[20]);
+    // Toda la palma: el ancla es el centro de la mano, no la punta de un dedo.
+    const centro = puntoEnPantalla(centroPalma(keypoints));
 
-    if (!punta) {
+    if (!centro) {
         soltarPuntero();
         return;
     }
 
-    if (!posturaPuntero(keypoints)) {
-        // El meñique dejó de apuntar: se oculta el cursor, pero la obra que
-        // estaba elegida se recuerda para que la palma pueda entrar en ella.
-        resaltarTarjeta(null);
-        ocultarCursor();
-        return;
-    }
+    moverCursor(centro.x, centro.y);
+    resaltarTarjeta(tarjetaEnPunto(centro.x, centro.y));
 
-    moverCursor(punta.x, punta.y);
-    resaltarTarjeta(tarjetaEnPunto(punta.x, punta.y));
+    // Segundo camino de entrada: si gestures.js no clasificó el puño (un dedo
+    // quedó a medio cerrar), el flanco abierto→cerrado también abre la obra.
+    // El pulgar claramente abajo/arriba pertenece a la salida o al regreso.
+    const cerrada = manoCerrada(keypoints) &&
+        !pulgarAbajo({ keypoints }) &&
+        !pulgarArribaClaro({ keypoints });
+    if (cerrada && !puntero.cerrada &&
+        performance.now() >= estadoPuño.enfriadoHasta) {
+        entrarConPuño(puntero.elegida || tarjetaEnPunto(centro.x, centro.y));
+    }
+    puntero.cerrada = cerrada;
 }
 
-// Segundo gesto de la galería: abrir la palma entra en la obra elegida con el
-// meñique. Se dispara desde `gesturestart`, que gestures.js ya emite para
-// `open_palm`; no hace falta un detector propio ni tocar el reconocedor.
-function entrarConPalma() {
+// Cerrar la mano entra en la obra apuntada con la palma. Llega desde
+// `gesturestart` (vía rápida) o desde el flanco detectado en `pasoPuntero`.
+function entrarConPuño(tarjetaInmediata) {
     if (pantallaActual !== "galeria" || transicionando) return;
 
     const ahora = performance.now();
-    if (ahora < estadoPalma.bloqueadoHasta) return;
+    if (ahora < estadoEntrada.bloqueadoHasta) return;
 
-    const tarjeta = puntero.elegida;
+    let tarjeta = tarjetaInmediata || puntero.elegida;
+    if (!tarjeta || !tarjeta.isConnected) {
+        // Último recurso: la tarjeta bajo la palma en este mismo frame.
+        const mano = typeof hands !== "undefined" && Array.isArray(hands) && hands[0]
+            ? hands[0]
+            : null;
+        const punto = mano && mano.keypoints && mano.keypoints.length >= 21
+            ? puntoEnPantalla(centroPalma(mano.keypoints))
+            : null;
+        tarjeta = punto ? tarjetaEnPunto(punto.x, punto.y) : null;
+    }
     if (!tarjeta || !tarjeta.isConnected) return;
 
     const obra = typeof OBRAS !== "undefined"
@@ -1026,7 +1102,7 @@ function entrarConPalma() {
         : null;
     if (!obra) return;
 
-    estadoPalma.bloqueadoHasta = ahora + ENTRADA_PALMA.enfriamientoMs;
+    estadoEntrada.bloqueadoHasta = ahora + ENTRADA_GALERIA.enfriamientoMs;
     seleccionarObra(obra, tarjeta);
 }
 
@@ -1190,6 +1266,64 @@ function activarParallax() {
     }, { passive: true });
 }
 
+// --- Resaltado en vivo de la leyenda ------------------------------------
+//
+// Cada chip con `data-pose` se enciende mientras se hace ese gesto. La señal
+// sale de lo que ya publica gestures.js: `posture` para puño, palma, índice y
+// paz, y `pinzaCerrada` para la pinza (que no es una postura). El chip de
+// salida tiene su propio indicador (#avisoSalida), así que acá no se toca.
+
+const POSTURA_A_POSE = {
+    open_palm: "palma",
+    point: "indice",
+    peace: "paz",
+    fist: "puño",
+};
+
+function posesEnVivo() {
+    const activas = new Set();
+    if (typeof Gestures === "undefined" || typeof Gestures.snapshots !== "function") {
+        return activas;
+    }
+
+    for (const snapshot of Gestures.snapshots()) {
+        if (snapshot.pinzaCerrada) activas.add("pinza");
+
+        const id = POSTURA_A_POSE[snapshot.posture];
+        if (!id) continue;
+
+        // Pulgar arriba y pulgar abajo también clasifican como "fist": son
+        // regreso y salida, no el puño de la leyenda.
+        if (id === "puño") {
+            const mano = manoDelSnapshot(snapshot);
+            if (mano && (pulgarArriba(mano) || pulgarAbajo(mano))) continue;
+        }
+        activas.add(id);
+    }
+
+    return activas;
+}
+
+function pasoPosesActivas() {
+    const pantalla = nodos.pantallas.find((nodo) => nodo.classList.contains("activa"));
+    if (!pantalla || transicionando) return;
+
+    const activas = posesEnVivo();
+    for (const chip of pantalla.querySelectorAll(".pose[data-pose]")) {
+        if (chip.dataset.pose === "salida") continue;
+        chip.classList.toggle("activa", activas.has(chip.dataset.pose));
+    }
+}
+
+function cicloPosesActivas() {
+    pasoPosesActivas();
+    window.requestAnimationFrame(cicloPosesActivas);
+}
+
+function iniciarPosesActivas() {
+    window.requestAnimationFrame(cicloPosesActivas);
+}
+
 // --- Botones ------------------------------------------------------------
 
 function conectarBotones() {
@@ -1216,6 +1350,7 @@ function iniciar() {
     conectarGestos();
     iniciarPuntero();
     iniciarSalida();
+    iniciarPosesActivas();
 
     if (nodos.estado) nodos.estado.textContent = ESTADO_INICIAL;
 }

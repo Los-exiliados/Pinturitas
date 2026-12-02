@@ -92,7 +92,7 @@ body {
 #experiencia {
     height: 100dvh;
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: 1fr auto;
     background-color: var(--negro);
     overflow: hidden;
 }
@@ -140,7 +140,7 @@ body {
 
 .pie {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     gap: clamp(12px, 1.6vw, 28px);
     padding: clamp(10px, 1.5vh, 16px) 0;
@@ -1121,33 +1121,39 @@ body {
     margin-bottom: 26px;
 }
 
+/* La cabecera flota sobre la obra: no ocupa fila, así el lienzo usa toda la
+   altura. Se mantiene compacta y translúcida para no tapar la pintura. */
 .barra-experiencia {
-    position: relative;
-    z-index: 2;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 5;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 20px;
-    padding: clamp(12px, 2vh, 22px) clamp(20px, 3vw, 48px);
-    background-color: var(--negro);
-    border-bottom: 1px solid rgba(242, 233, 216, 0.12);
+    gap: 12px;
+    padding: clamp(4px, 0.6vh, 8px) clamp(10px, 1.4vw, 24px);
+    background-color: rgba(8, 9, 13, 0.72);
+    border-bottom: 1px solid rgba(242, 233, 216, 0.1);
+    backdrop-filter: blur(6px);
 }
 
 .obra-datos h2 {
     font-family: var(--serif);
     font-weight: 300;
-    font-size: clamp(22px, 2.4vw, 38px);
+    font-size: clamp(16px, 1.6vw, 26px);
     line-height: 1.05;
 }
 
 .obra-firma {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 4px;
+    gap: 8px;
+    margin-top: 2px;
     color: rgba(242, 233, 216, 0.68);
-    font-size: clamp(10px, 0.82vw, 15px);
-    letter-spacing: 0.16em;
+    font-size: clamp(9px, 0.68vw, 12px);
+    letter-spacing: 0.14em;
     text-transform: uppercase;
 }
 
@@ -1156,10 +1162,10 @@ body {
 }
 
 .estado-experiencia {
-    margin-top: 6px;
+    margin-top: 2px;
     color: var(--terracota);
-    font-size: clamp(10px, 0.82vw, 15px);
-    letter-spacing: 0.14em;
+    font-size: clamp(9px, 0.68vw, 12px);
+    letter-spacing: 0.12em;
     text-transform: uppercase;
 }
 
@@ -1180,6 +1186,14 @@ body {
     letter-spacing: 0.14em;
     text-transform: uppercase;
     cursor: pointer;
+}
+
+/* Botones compactos: el menú de la obra ocupa el mínimo para dejar verla. */
+#experiencia .controles button {
+    padding: clamp(5px, 0.7vh, 9px) clamp(9px, 0.9vw, 15px);
+    min-height: clamp(26px, 3vh, 34px);
+    font-size: clamp(9px, 0.68vw, 12px);
+    letter-spacing: 0.1em;
 }
 
 .controles button:hover {
@@ -1224,8 +1238,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: clamp(10px, 1.4vw, 22px);
-    padding: clamp(6px, 1vh, 10px) clamp(12px, 1.6vw, 28px);
+    gap: clamp(8px, 1vw, 16px);
+    padding: clamp(4px, 0.6vh, 8px) clamp(10px, 1.3vw, 22px);
     background-color: var(--negro);
     border-top: 1px solid rgba(242, 233, 216, 0.12);
 }
@@ -1234,7 +1248,7 @@ body {
 .caja-camara {
     position: relative;
     flex: none;
-    width: clamp(100px, 10vw, 170px);
+    width: clamp(84px, 8vw, 140px);
     aspect-ratio: 16 / 9;
     overflow: hidden;
     border: 1px solid rgba(242, 233, 216, 0.28);
@@ -1254,12 +1268,15 @@ body {
     display: block;
 }
 
+/* Leyenda siempre a la izquierda, en una sola fila y lo más compacta posible.
+   `order` funciona tanto en el grid del pie como en el flex de la experiencia. */
 .poses {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
-    justify-content: center;
-    gap: clamp(12px, 1.6vw, 32px);
+    justify-content: flex-start;
+    order: -1;
+    gap: clamp(7px, 0.9vw, 16px);
 }
 
 /* Los gestos de la obra se reemplazan según la pintura; el contenedor no
@@ -1275,55 +1292,66 @@ body {
     min-width: 0;
 }
 
+.pie-experiencia .poses {
+    order: -1;
+}
+
 #experiencia .poses .pose {
     flex: 0 0 auto;
     white-space: nowrap;
 }
 
+/* Chip con marco propio: el resaltado se ve igual en los cinco gestos,
+   no sólo en el de salida. Sin descripción para ocupar menos espacio. */
 .pose {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
-    min-width: clamp(72px, 7vw, 140px);
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: clamp(5px, 0.7vh, 9px) clamp(9px, 0.9vw, 16px);
+    border: 1px solid rgba(242, 233, 216, 0.22);
+    border-radius: 4px;
+    background-color: rgba(242, 233, 216, 0.04);
     text-align: center;
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pose.activa {
+    border-color: rgba(198, 107, 78, 0.95);
+    background-color: rgba(198, 107, 78, 0.26);
+    box-shadow: 0 0 22px rgba(198, 107, 78, 0.28);
 }
 
 .pose-icono {
-    font-size: clamp(22px, 2.1vw, 40px);
+    font-size: clamp(28px, 2.6vw, 50px);
     line-height: 1.1;
 }
 
 .pose-nombre {
     color: var(--marfil);
-    font-size: clamp(10px, 0.8vw, 15px);
+    font-size: clamp(12px, 0.95vw, 18px);
     font-weight: 700;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
 }
 
 .pose-desc {
-    color: var(--terracota);
-    font-size: clamp(9px, 0.72vw, 13px);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    line-height: 1.25;
+    display: none;
 }
 
 /* Indicador del gesto universal de salida. Misma identidad y misma posición
    relativa en todos los pies: marco propio para distinguirlo de la leyenda
    de creación, y reacción visual cuando el gesto se detecta. */
 .pose--salida {
-    padding: clamp(4px, 0.5vh, 7px) clamp(8px, 0.8vw, 15px);
-    border: 1px solid rgba(198, 107, 78, 0.4);
-    border-radius: 3px;
+    border-color: rgba(198, 107, 78, 0.4);
     background-color: rgba(198, 107, 78, 0.08);
-    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .pose--salida.activa {
     border-color: rgba(198, 107, 78, 0.95);
-    background-color: rgba(198, 107, 78, 0.26);
+    background-color: rgba(198, 107, 78, 0.3);
 }
 
 /* En la bienvenida el gesto todavía no tiene destino: se muestra atenuado
