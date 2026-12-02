@@ -12,6 +12,10 @@ const KEYPOINT_COLOR = [0, 255, 179];
 const BONE_COLOR = [255, 255, 255, 170];
 // Peso de la posición nueva frente a la anterior al suavizar.
 const SMOOTHING = 0.55;
+// A 1–2 m la mano ocupa pocos píxeles y los landmarks tiemblan más: se
+// suaviza más y se pide captura 1080p para tener píxeles que medir.
+const FAR_HAND_PX = 110;
+const SMOOTHING_FAR = 0.4;
 // Distancia máxima para asociar una mano con la del frame anterior.
 const MATCH_RATIO = 0.3;
 // Movimiento que se considera real y no vibración: se aplica sin suavizar.
@@ -36,8 +40,9 @@ function setup() {
 
   video = createCapture({
     video: {
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      frameRate: { ideal: 30 },
       facingMode: "user",
     },
     audio: false,
@@ -140,11 +145,17 @@ function updateHands(results) {
       used[matchIndex] = true;
       smoothHand = previous[matchIndex];
 
+      const manoPx = Math.hypot(
+        keypoints[0].x - keypoints[9].x,
+        keypoints[0].y - keypoints[9].y
+      );
+      const suavizado = manoPx < FAR_HAND_PX ? SMOOTHING_FAR : SMOOTHING;
+
       for (let i = 0; i < keypoints.length; i++) {
         const point = smoothHand.keypoints[i];
         const dx = keypoints[i].x - point.x;
         const dy = keypoints[i].y - point.y;
-        const alpha = dx * dx + dy * dy > snapDistance * snapDistance ? 1 : SMOOTHING;
+        const alpha = dx * dx + dy * dy > snapDistance * snapDistance ? 1 : suavizado;
         point.x += dx * alpha;
         point.y += dy * alpha;
       }

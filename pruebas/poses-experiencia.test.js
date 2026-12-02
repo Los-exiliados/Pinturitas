@@ -20,7 +20,7 @@ function expandir(ns) {
 }
 function elemento(tag) {
   return {
-    tagName: tag, className: "", title: "", textContent: "", attrs: {}, hijos: [],
+    tagName: tag, className: "", title: "", textContent: "", attrs: {}, dataset: {}, hijos: [],
     setAttribute(k, v) { this.attrs[k] = v; },
     append(...n) { this.hijos.push(...expandir(n)); },
     replaceChildren(...n) { this.hijos = expandir(n); },
@@ -50,7 +50,7 @@ function cargarUi(doc) {
 function tarjetas(cont) {
   return cont.hijos.map(t => ({
     className: t.className, title: t.title,
-    icono: t.hijos[0].textContent, nombre: t.hijos[1].textContent, desc: t.hijos[2].textContent,
+    icono: t.hijos[0].textContent, nombre: t.hijos[1].textContent, pose: t.dataset.pose,
   }));
 }
 function render(ui, cont, obra) { cont.replaceChildren(); ui.render(obra); return tarjetas(cont); }
@@ -60,11 +60,11 @@ test("T1 gran-ola: 4 gestos en orden, con title no vacío", () => {
   assert.equal(ola.poses, undefined, "gran-ola ya no declara poses");
   const cont = elemento("div");
   const r = render(cargarUi(documento(cont)), cont, ola);
-  assert.deepEqual(r.map(t => [t.icono, t.nombre, t.desc]), [
-    ["✋", "Palma", "Mover el mar"],
-    ["☝️", "Índice", "Desatar la tormenta"],
-    ["✌️", "Paz", "Abrir una corriente"],
-    ["🤏", "Pinza", "Caer la noche"],
+  assert.deepEqual(r.map(t => [t.icono, t.nombre, t.pose]), [
+    ["✋", "Palma", "palma"],
+    ["☝️", "Índice", "indice"],
+    ["✌️", "Paz", "paz"],
+    ["🤏", "Pinza", "pinza"],
   ]);
   for (const t of r) { assert.equal(t.className, "pose"); assert.ok(t.title.trim(), "title no vacío: " + t.nombre); }
 });
@@ -75,8 +75,9 @@ test("T2 otras obras: conservan sus tarjetas propias", () => {
   for (const obra of cargarObras().filter(o => o.id !== "gran-ola")) {
     const r = render(ui, cont, obra);
     assert.equal(r.length, obra.poses.length, obra.id);
-    assert.deepEqual(r.map(t => [t.icono, t.nombre, t.desc, t.title]),
-      Array.from(obra.poses, p => [p.icono, p.nombre, p.desc, p.nombre]), obra.id);
+    assert.deepEqual(r.map(t => [t.icono, t.nombre, t.title]),
+      Array.from(obra.poses, p => [p.icono, p.nombre, p.nombre]), obra.id);
+    for (const t of r) assert.ok(t.pose, `${obra.id} pose identificado`);
   }
 });
 
@@ -84,7 +85,7 @@ test("T3 obra sin gestos ni poses: leyenda histórica", () => {
   const cont = elemento("div");
   const ui = cargarUi(documento(cont));
   const r = render(ui, cont, { id: "artificial", archivo: "x.jpg" });
-  assert.deepEqual(r.map(t => [t.icono, t.nombre, t.desc]), Array.from(ui.legado, p => [p.icono, p.nombre, p.desc]));
+  assert.deepEqual(r.map(t => [t.icono, t.nombre]), Array.from(ui.legado, p => [p.icono, p.nombre]));
   assert.equal(r.length, 4);
 });
 
@@ -94,7 +95,7 @@ test("T4 sin campos vacíos; sin #posesGestos no lanza", () => {
   const obras = cargarObras().concat([{ id: "artificial" }]);
   for (const obra of obras) {
     for (const t of render(ui, cont, obra)) {
-      for (const campo of ["icono", "nombre", "desc", "title"]) assert.ok(t[campo].trim(), `${obra.id} ${campo}`);
+      for (const campo of ["icono", "nombre", "title"]) assert.ok(t[campo].trim(), `${obra.id} ${campo}`);
     }
   }
   const uiSin = cargarUi(documento(null));
@@ -122,30 +123,33 @@ test("T10 contrato de gestos sin tarjetas: cae a las tarjetas propias, nunca vac
   const propia = { icono: "✊", nombre: "Puño", desc: "Iniciar" };
 
   const vacio = render(ui, cont, { id: "gestos-vacio", gestos: {}, poses: [propia] });
-  assert.deepEqual(vacio.map(t => [t.icono, t.nombre, t.desc]), [["✊", "Puño", "Iniciar"]]);
+  assert.deepEqual(vacio.map(t => [t.icono, t.nombre, t.pose]), [["✊", "Puño", "puño"]]);
 
   const typo = render(ui, cont, { id: "efecto-typo", gestos: { palma: { efecto: "no-existe" } }, poses: [propia] });
-  assert.deepEqual(typo.map(t => [t.icono, t.nombre, t.desc]), [["✊", "Puño", "Iniciar"]]);
+  assert.deepEqual(typo.map(t => [t.icono, t.nombre, t.pose]), [["✊", "Puño", "puño"]]);
 
   const soloTypo = render(ui, cont, { id: "efecto-typo-sin-poses", gestos: { palma: { efecto: "no-existe" } } });
-  assert.deepEqual(soloTypo.map(t => [t.icono, t.nombre, t.desc]), Array.from(ui.legado, p => [p.icono, p.nombre, p.desc]));
+  assert.deepEqual(soloTypo.map(t => [t.icono, t.nombre]), Array.from(ui.legado, p => [p.icono, p.nombre]));
 });
 
 // Regresi�n: en la galer�a el me�ique elige y solo abrir la palma entra.
-test("T11 galer�a: me�ique elige, palma entra, sin pique", () => {
+// Regresión: en la galería la palma apunta y cerrar la mano entra.
+test("T11 galería: la palma apunta y el puño entra, sin meñique", () => {
   const ui = leer("js", "ui.js");
-  assert.ok(!/picarPuntero/.test(ui), "el pique del me�ique ya no existe");
+  assert.ok(!/picarPuntero/.test(ui), "el pique del meñique ya no existe");
   assert.ok(!/piqueMs|framesPique|retroceso/.test(ui), "config del pique eliminada");
-  assert.match(ui, /gesto: "open_palm"/, "la entrada por palma est� declarada");
-  assert.match(ui, /evento\.gesture === ENTRADA_PALMA\.gesto/, "gesturestart despacha la palma");
-  assert.match(ui, /seleccionarObra\(obra, tarjeta\)/, "la palma usa el �nico camino de selecci�n");
-  assert.match(ui, /puntero\.elegida = tarjeta/, "el me�ique recuerda la obra elegida");
+  assert.ok(!/posturaPuntero|ENTRADA_PALMA|keypoints\[20\]|gesto: "open_palm"/.test(ui), "sin meñique ni entrada por palma");
+  assert.match(ui, /gesto: "fist"/, "la entrada por puño está declarada");
+  assert.match(ui, /entrarConPuño\(/, "gesturestart despacha el puño");
+  assert.match(ui, /seleccionarObra\(obra, tarjeta\)/, "el puño usa el único camino de selección");
+  assert.match(ui, /puntero\.elegida = tarjeta/, "la palma recuerda la obra apuntada");
   assert.equal((ui.match(/Gamelogic\.abrir/g) || []).length, 1, "sigue habiendo una sola llamada a abrir");
 });
 
-test("T12 ayuda de la galer�a indica elegir con me�ique y entrar con palma", () => {
+test("T12 ayuda de la galería indica mover con la palma y entrar con el puño", () => {
   const html = leer("index.html");
   const seccion = html.slice(html.indexOf('id="galeria"'), html.indexOf("id=" + '"' + "experiencia" + '"'));
-  assert.match(seccion, /Elegir obra/, "el meñique elige");
-  assert.match(seccion, /Entrar<\/span>/, "la palma entra");
+  assert.match(seccion, /data-pose="palma"/, "la palma mueve el cursor");
+  assert.match(seccion, /data-pose="puño"/, "el puño entra");
+  assert.ok(!/Meñique/.test(seccion), "sin ayuda del meñique");
 });

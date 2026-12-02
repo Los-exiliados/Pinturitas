@@ -3802,9 +3802,15 @@ const Artwork = (function () {
         }
     }
 
-    // Ajuste "contain" de la pintura dentro del lienzo.
+    // Recorte mínimo para ganar tamaño en pantallas grandes y a distancia.
+    // 1.18 recorta ~7,6% por lado sobre el eje limitante.
+    const AJUSTE_OBRA = 1.18;
+
+    // Ajuste tipo "contain" ampliado: la obra ocupa más espacio y sólo se
+    // pierde una franja pequeña de sus bordes. Toda la geometría (zonas,
+    // efectos y clic de DEBUG) deriva de esta misma vista.
     function vistaPintura(p) {
-        const fit = Math.min(p.width / dimensiones.ancho, p.height / dimensiones.alto);
+        const fit = Math.min(p.width / dimensiones.ancho, p.height / dimensiones.alto) * AJUSTE_OBRA;
         return {
             fit,
             anchoDibujo: dimensiones.ancho * fit,

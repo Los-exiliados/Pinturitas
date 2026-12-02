@@ -83,7 +83,28 @@
     MISS_END_MS: 250, // sin ver la mano: se cierra el gesto activo
     TRACK_TTL_MS: 1000, // sin ver la mano: se descarta el estado
     REBIND_HAND_SIZE: 0.6, // reasociación por ancla, en tamaños de mano
+
+    // A 1–2 m la mano ocupa pocos píxeles y los landmarks tiemblan. Los
+    // umbrales siguen siendo relativos; lo que cambia es la tolerancia al
+    // ruido. Se mide en píxeles del frame (muñeca → base del medio).
+    FAR_HAND_PX: 110,
+    FAR: Object.freeze({
+      EXTENDED_ANGLE: 150,
+      CURLED_ANGLE: 120,
+      TIP_RATIO_EXTENDED: 1.22,
+      TIP_RATIO_CURLED: 1.18,
+      TIP_RATIO_STRONG: 1.26,
+      THUMB_OPEN_REACH: 0.72,
+      STABLE_MS: 70,
+      RELEASE_MS: 210,
+      TOLERA_UN_DEDO: true,
+    }),
   });
+
+  // Devuelve el juego de umbrales según el tamaño de la mano en el frame.
+  function umbralesPara(size) {
+    return size > 0 && size < TUNING.FAR_HAND_PX ? TUNING.FAR : TUNING;
+  }
 
   // --- Geometría ----------------------------------------------------------
 
@@ -136,24 +157,25 @@
 
   // `ratio` es la señal de distancia; `null` para el pulgar, que se mide sólo
   // por ángulo.
-  function resolveBend(angle, ratio, previous) {
-    if (angle >= TUNING.EXTENDED_ANGLE) return "extended";
-    if (angle <= TUNING.CURLED_ANGLE) {
+  function resolveBend(angle, ratio, previous, u) {
+    const t = u || TUNING;
+    if (angle >= t.EXTENDED_ANGLE) return "extended";
+    if (angle <= t.CURLED_ANGLE) {
       // Ángulo chico pero punta muy lejos de la muñeca: el modelo midió mal
       // la articulación y el dedo en realidad está estirado.
-      if (ratio !== null && ratio >= TUNING.TIP_RATIO_STRONG) return "extended";
+      if (ratio !== null && ratio >= t.TIP_RATIO_STRONG) return "extended";
       return "curled";
     }
     if (ratio !== null) {
-      if (ratio >= TUNING.TIP_RATIO_EXTENDED) return "extended";
-      if (ratio <= TUNING.TIP_RATIO_CURLED) return "curled";
+      if (ratio >= t.TIP_RATIO_EXTENDED) return "extended";
+      if (ratio <= t.TIP_RATIO_CURLED) return "curled";
     }
     if (previous === "extended" || previous === "curled") return previous;
-    const middle = (TUNING.EXTENDED_ANGLE + TUNING.CURLED_ANGLE) / 2;
+    const middle = (t.EXTENDED_ANGLE + t.CURLED_ANGLE) / 2;
     return angle >= middle ? "extended" : "curled";
   }
 
-  function updateFingers(keypoints, memory) {
+  function updateFingers(keypoints, memory, u) {
     const wrist = keypoints[LM.WRIST];
 
     for (const finger of LONG_FINGERS) {
@@ -161,19 +183,20 @@
       const tipDist = dist(keypoints[finger.tip], wrist);
       const pipDist = dist(keypoints[finger.pip], wrist);
       const ratio = pipDist > 1e-6 ? tipDist / pipDist : 1;
-      memory[finger.key] = resolveBend(angle, ratio, memory[finger.key]);
+      memory[finger.key] = resolveBend(angle, ratio, memory[finger.key], u);
     }
 
     const thumbAngle = angleAt(keypoints[LM.WRIST], keypoints[LM.THUMB_CMC], keypoints[LM.THUMB_MCP]);
-    memory.thumb = resolveBend(thumbAngle, null, memory.thumb);
+    memory.thumb = resolveBend(thumbAngle, null, memory.thumb, u);
     return memory;
   }
 
   // --- Clasificación de postura -------------------------------------------
   // Devuelve uno de: "fist" | "point" | "peace" | "open_palm" | null.
 
-  function classifyPosture(keypoints, state, size) {
+  function classifyPosture(keypoints, state, size, u) {
     const fingers = state.fingers;
+    const t = u || TUNING;
 
     let extendedCount = 0;
     for (const finger of LONG_FINGERS) {
@@ -187,10 +210,14 @@
     // La distancia de la punta del pulgar a la palma es más fiable que el
     // ángulo de la base: el pulgar recogido también puede dar un ángulo
     // abierto. Se usa sólo la distancia.
-    const thumbAbierto = thumbReach >= TUNING.THUMB_OPEN_REACH;
+    const thumbAbierto = thumbReach >= t.THUMB_OPEN_REACH;
 
     // Puño: los cuatro dedos largos flexionados (el pulgar no se exige).
     if (extendedCount === 0) return "fist";
+    // Con la mano lejos, un dedo que no sea el índice puede leerse como
+    // extendido por ruido; se tolera como puño. El índice extendido sigue
+    // siendo "point", así que no se pierde ese gesto.
+    if (extendedCount === 1 && fingers.index !== "extended" && t.TOLERA_UN_DEDO) return "fist";
 
     // Índice: solo el índice extendido.
     if (extendedCount === 1 && fingers.index === "extended") return "point";
@@ -233,16 +260,21 @@
   const PINZA = Object.freeze({
     CERRAR: 0.3, // por debajo de esto: pinza cerrada
     ABRIR: 0.45, // por encima de esto: pinza abierta
+    CERRAR_FAR: 0.38, // mano pequeña: tolera el ruido de los landmarks
+    ABRIR_FAR: 0.55,
     ESTABLE_MS: 100, // la nueva lectura debe sostenerse este tiempo
   });
 
   function actualizarPinza(state, keypoints, size, now) {
     const distancia = dist(keypoints[LM.THUMB_TIP], keypoints[LM.INDEX_TIP]) / size;
+    const lejos = size < TUNING.FAR_HAND_PX;
+    const cerrar = lejos ? PINZA.CERRAR_FAR : PINZA.CERRAR;
+    const abrir = lejos ? PINZA.ABRIR_FAR : PINZA.ABRIR;
 
     // Histéresis: entre los dos umbrales se conserva el estado actual.
     let candidata = state.pinza;
-    if (distancia <= PINZA.CERRAR) candidata = "cerrada";
-    else if (distancia >= PINZA.ABRIR) candidata = "abierta";
+    if (distancia <= cerrar) candidata = "cerrada";
+    else if (distancia >= abrir) candidata = "abierta";
     if (candidata === null) candidata = "abierta";
 
     if (candidata !== state.pinzaCandidata) {
@@ -362,9 +394,10 @@
 
   function step(state, hand, now, size) {
     const keypoints = hand.keypoints;
+    const u = umbralesPara(size);
 
-    updateFingers(keypoints, state.fingers);
-    const posture = classifyPosture(keypoints, state, size);
+    updateFingers(keypoints, state.fingers, u);
+    const posture = classifyPosture(keypoints, state, size, u);
 
     // Debounce de postura: se declara estable recién después de STABLE_MS.
     if (posture !== state.candidate) {
@@ -373,10 +406,10 @@
     }
 
     if (state.candidate !== null) {
-      if (now - state.candidateAt >= TUNING.STABLE_MS && state.posture !== state.candidate) {
+      if (now - state.candidateAt >= u.STABLE_MS && state.posture !== state.candidate) {
         state.posture = state.candidate;
       }
-    } else if (state.posture !== null && now - state.candidateAt >= TUNING.RELEASE_MS) {
+    } else if (state.posture !== null && now - state.candidateAt >= u.RELEASE_MS) {
       state.posture = null;
     }
 
@@ -579,6 +612,7 @@
     GESTURES: Object.freeze(["fist", "open_palm", "point", "peace"]),
     LM,
     tuning: TUNING,
+    umbralesPara,
     PINZA,
   };
 

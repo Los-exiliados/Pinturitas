@@ -29,6 +29,18 @@ const Gamelogic = (function () {
     // su snapshot de gesto: el mismo criterio que usa ui.js.
     const UMBRAL_EMPAREJAMIENTO = 0.12;
 
+    // Con la mano a 1–2 m los landmarks tiemblan y los respaldos por ratio
+    // necesitan un margen mayor; cerca se conserva el criterio estricto.
+    const UMBRAL_DEDOS_FAR = 1.35;
+    const UMBRAL_PALMA_FAR = 1.12;
+    const FAR_HAND_PX = 110;
+
+    function tamanoDedos(mano) {
+        const kp = mano && mano.keypoints;
+        if (!kp || kp.length < 21) return FAR_HAND_PX;
+        return Math.hypot(kp[0].x - kp[9].x, kp[0].y - kp[9].y);
+    }
+
     // Posición X previa del centro de cada palma abierta (identidad por
     // referencia de la mano, la que garantiza handpose.js): con eso se mide
     // el desplazamiento horizontal entre frames para el viento.
@@ -443,22 +455,29 @@ const Gamelogic = (function () {
     // reconocedor): con el modelo lite el ángulo del índice a veces no
     // supera los umbrales estrictos de gestures.js. Solo actúa cuando no
     // hay clasificación y exige que el índice sea el ÚNICO dedo extendido.
+    function umbralDedos(mano) {
+        return tamanoDedos(mano) < FAR_HAND_PX ? UMBRAL_DEDOS_FAR : 1.5;
+    }
+
     function indiceExtendido(mano) {
+        const u = umbralDedos(mano) + 0.05;
         const r = dedosLargos(mano);
-        return r[0] >= 1.55 && r[1] < 1.55 && r[2] < 1.55 && r[3] < 1.55;
+        return r[0] >= u && r[1] < u && r[2] < u && r[3] < u;
     }
 
     // Respaldo de la paz: índice y medio extendidos, los otros flexionados.
     function pazExtendida(mano) {
+        const u = umbralDedos(mano);
         const r = dedosLargos(mano);
-        return r[0] >= 1.5 && r[1] >= 1.5 && r[2] < 1.5 && r[3] < 1.5;
+        return r[0] >= u && r[1] >= u && r[2] < u && r[3] < u;
     }
 
     // Respaldo de la palma: los cuatro dedos largos extendidos. El pulgar
     // no participa, igual que en el puño: lo que importa es la mano abierta.
     function palmaExtendida(mano) {
+        const u = umbralDedos(mano);
         const r = dedosLargos(mano);
-        return r[0] >= 1.5 && r[1] >= 1.5 && r[2] >= 1.5 && r[3] >= 1.5;
+        return r[0] >= u && r[1] >= u && r[2] >= u && r[3] >= u;
     }
 
     // Proporción de extensión de cada dedo largo (índice, medio, anular,
@@ -504,11 +523,12 @@ const Gamelogic = (function () {
             { pip: 18, tip: 20 },
         ];
 
+        const umbral = tamanoDedos(mano) < FAR_HAND_PX ? UMBRAL_PALMA_FAR : 1.2;
         let extendidos = 0;
         for (const dedo of dedos) {
             const aPip = distancia(kp[dedo.pip], muneca);
             if (aPip <= 1e-6) continue;
-            if (distancia(kp[dedo.tip], muneca) / aPip >= 1.2) extendidos += 1;
+            if (distancia(kp[dedo.tip], muneca) / aPip >= umbral) extendidos += 1;
         }
         if (extendidos < 3) return false;
         if (extendidos === 4) return true;
